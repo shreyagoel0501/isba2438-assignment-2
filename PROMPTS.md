@@ -188,3 +188,62 @@ Not written by Viber: Claude converted my Deloitte photos from iPhone formats to
 - **Posters are looked up on the server,** so my TMDB key never reaches the browser. A poster is only looked up again when the title, type or year changes.
 - **The Vercel filesystem is read-only.** Creating, editing and deleting work locally, but on the live site JSON writes fail (the forms show an error). For a real site I would use a database.
 - **Known issue:** `/projects/nope` and `/blogs/nope` show the "not found" page, but the HTTP status is 200 instead of 404. The page streams in parts (Suspense), so the 200 is sent before the page knows the item is missing. Fixing it would mean caching the data, which would stop admin edits from showing right away, so I left it.
+
+
+# Assignment 3: Database Application
+
+**What I built:** my thriller recommendations moved from a JSON file into PostgreSQL, using Prisma, with three related models (Recommender, Recommendation, Review). Visitors can recommend a thriller and leave reviews, and each card shows the recommendation with its recommender and reviews. The app and the database run together with Docker Compose. All work is on the `assignment-3` branch, so `main` (my live site) is unchanged.
+
+## Prompt log
+
+| # | What I asked Viber | What changed | Commit |
+|---|---|---|---|
+| 50 | Set up PostgreSQL in Docker and Prisma with three related models, the first migration and seed data; no app changes yet | `docker-compose.yml`, `.env.example`, `prisma/schema.prisma`, `prisma/migrations/`, `prisma/seed.ts`, `prisma.config.ts`, `lib/prisma.ts`, `package.json` | a64ef99 |
+| 51 | Switch the recommendations lib from the JSON file to Prisma, keeping the same function names, add a reviews API, validate before every write, and make a fresh checkout rebuild the Prisma client | `lib/recommendations.ts`, `lib/reviews.ts`, `app/api/recommendations/[id]/reviews/route.ts`, `.gitignore`, `package.json` | 05167a0 |
+| 52 | Show each recommendation's average rating and reviews on its card, with a form to add a review | `ReviewList.tsx`, `ReviewForm.tsx`, `RecommendationCard.tsx`, `RecommendationsBoard.tsx` | e71f9dd |
+| 53 | Run the app itself in Docker next to PostgreSQL, applying migrations on start | `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `package.json`, `app/api/recommendations/route.ts`, `app/admin/page.tsx` | 6292df6 |
+| 54 | Replace the default README with setup instructions, environment variables, URLs, the data model, the API and verification steps | `README.md`, `.env.example` | 79813c3 |
+
+Not written by Viber: I installed Docker Desktop. Claude reviewed each change, ran checks against the database, and tested the README on a fresh copy of the repository.
+
+## Decisions I made
+
+- **Which data to move:** the thriller recs board, because it already had an API and an interface. Only the inside of `lib/recommendations.ts` changed, so the API routes and components kept working.
+- **The three models and how they connect:** one Recommender has many Recommendations, and one Recommendation has many Reviews, using foreign keys. Deleting a recommendation deletes its reviews (`onDelete: Cascade`), but a recommender can't be deleted while they still have recommendations (`onDelete: Restrict`).
+- **Saving a recommendation and its recommender together:** a single nested Prisma create with `connectOrCreate`, so there's never a recommendation without a recommender.
+- **Validation before writing:** every input is checked before Prisma is called, so invalid input returns 400 and nothing is saved.
+- **A separate branch:** Vercel publishes `main`, and it has no database yet, so doing this on `assignment-3` kept my live site working.
+
+## Critique examples
+
+### 11. A fresh checkout couldn't build
+**Files and commits:** `.gitignore`, `package.json`, a64ef99 → 05167a0
+
+- **What Viber proposed:** Prisma generates its client code into `lib/generated/`. That folder shouldn't be committed, but nothing rebuilt it after `npm install`.
+- **What I noticed:** Vercel's preview build of my branch failed, and someone cloning the repo would hit the same problem.
+- **What I changed:** I added `lib/generated` to `.gitignore` and a `postinstall` script that runs `prisma generate`.
+- **Why:** the grader has to be able to run everything from a fresh checkout using only the README.
+- **How I checked:** the repository's files were copied into an empty folder and started with `docker compose up --build`.
+- **Result:** the build worked, the tables were created on start, and the seed ran.
+
+### 12. The recommendations list would have been stuck at build time
+**Files and commit:** `app/api/recommendations/route.ts`, `app/admin/page.tsx`, 6292df6
+
+- **The problem:** when the app was built for Docker, Next.js treated `GET /api/recommendations` and the admin counts as static, so it would save a snapshot of the list during the build. New recommendations wouldn't appear, and the build tried to reach a database that isn't running at build time.
+- **What changed:** both now call `connection()` from `next/server`, so they read the database on every request.
+- **Why:** the board must always show what's in the database.
+- **How I checked:** I added a recommendation and a review through the running container and read them back.
+- **Result:** new records show up right away.
+
+### 13. Invalid input must not create records
+**Files and commits:** `lib/recommendations.ts`, `lib/reviews.ts`, `ReviewForm.tsx`, 05167a0 and e71f9dd
+
+- **What I asked for:** validate everything before calling Prisma: title, type (movie, show or book), why and name for recommendations; rating (a whole number from 1 to 5), comment and name for reviews.
+- **Why:** the database should only ever hold valid records.
+- **How I checked:** I sent an empty recommendation, a review with a rating of 9, and an empty review form, then counted the rows in PostgreSQL. A review for a recommendation that doesn't exist returned 404.
+- **Result:** each invalid request returned 400 with field errors, and the row counts didn't change.
+
+## Limitations
+
+- **The live site:** this branch needs a PostgreSQL database, so it isn't deployed to Vercel yet. Connecting a hosted database (such as Neon) would let me merge it into `main`.
+- **Projects, blog posts and contact messages** are still stored as JSON files. In Docker, the `data/` folder is mounted so those files survive restarts too.
