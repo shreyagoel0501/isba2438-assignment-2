@@ -1,6 +1,7 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
-import path from "path";
+import type { Prisma } from "./generated/prisma/client";
+import { prisma } from "./prisma";
 import { findPosterUrl } from "./posters";
+import type { Review } from "./reviews";
 
 export type RecommendationKind = "movie" | "show" | "book";
 
@@ -14,24 +15,55 @@ export type Recommendation = {
   posterUrl?: string;
   createdAt: string;
   updatedAt: string;
+  reviews: Review[];
 };
 
-const dataDir = path.join(process.cwd(), "data");
-const filePath = path.join(dataDir, "recommendations.json");
+const recommendationInclude = {
+  recommender: true,
+  reviews: {
+    orderBy: { createdAt: "desc" },
+  },
+} satisfies Prisma.RecommendationInclude;
 
-export async function readRecommendations(): Promise<Recommendation[]> {
-  try {
-    const items = JSON.parse(await readFile(filePath, "utf8")) as Recommendation[];
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
+type RecommendationRow = Prisma.RecommendationGetPayload<{
+  include: typeof recommendationInclude;
+}>;
+
+function toRecommendation(row: RecommendationRow): Recommendation {
+  return {
+    id: row.id,
+    title: row.title,
+    kind: row.kind,
+    why: row.why,
+    recommendedBy: row.recommender.name,
+    year: row.year ?? undefined,
+    posterUrl: row.posterUrl ?? undefined,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    reviews: row.reviews.map((review) => ({
+      id: review.id,
+      rating: review.rating,
+      comment: review.comment,
+      reviewerName: review.reviewerName,
+      createdAt: review.createdAt.toISOString(),
+    })),
+  };
 }
 
-export async function getRecommendation(id: string): Promise<Recommendation | undefined> {
-  const items = await readRecommendations();
-  return items.find((item) => item.id === id);
+export async function readRecommendations(): Promise<Recommendation[]> {
+  const rows = await prisma.recommendation.findMany({
+    include: recommendationInclude,
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map(toRecommendation);
+}
+
+export async function getRecommendation(id: string): Promise<Recommendation | null> {
+  const row = await prisma.recommendation.findUnique({
+    where: { id },
+    include: recommendationInclude,
+  });
+  return row ? toRecommendation(row) : null;
 }
 
 export function validateRecommendation(input: {
@@ -92,26 +124,24 @@ export async function createRecommendation(data: {
   recommendedBy: string;
   year?: number;
 }): Promise<Recommendation> {
-  await mkdir(dataDir, { recursive: true });
-  const items = await readRecommendations();
-
-  const now = new Date().toISOString();
   const posterUrl = await findPosterUrl(data.title, data.kind, data.year);
-  const item: Recommendation = {
-    id: crypto.randomUUID(),
-    title: data.title,
-    kind: data.kind,
-    why: data.why,
-    recommendedBy: data.recommendedBy,
-    year: data.year,
-    posterUrl,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  items.push(item);
-  await writeFile(filePath, JSON.stringify(items, null, 2), "utf8");
-  return item;
+  const row = await prisma.recommendation.create({
+    data: {
+      title: data.title,
+      kind: data.kind,
+      why: data.why,
+      year: data.year ?? null,
+      posterUrl: posterUrl ?? null,
+      recommender: {
+        connectOrCreate: {
+          where: { name: data.recommendedBy },
+          create: { name: data.recommendedBy },
+        },
+      },
+    },
+    include: recommendationInclude,
+  });
+  return toRecommendation(row);
 }
 
 export async function updateRecommendation(
@@ -124,35 +154,47 @@ export async function updateRecommendation(
     year?: number;
   }
 ): Promise<Recommendation | null> {
-  await mkdir(dataDir, { recursive: true });
-  const items = await readRecommendations();
-  const item = items.find((entry) => entry.id === id);
-  if (!item) return null;
+  const existing = await prisma.recommendation.findUnique({
+    where: { id },
+    include: { recommender: true },
+  });
+  if (!existing) return null;
 
   const detailsChanged =
-    item.title !== data.title || item.kind !== data.kind || item.year !== data.year;
+    existing.title !== data.title || existing.kind !== data.kind || existing.year !== data.year;
 
-  item.title = data.title;
-  item.kind = data.kind;
-  item.why = data.why;
-  item.recommendedBy = data.recommendedBy;
-  item.year = data.year;
-  item.updatedAt = new Date().toISOString();
+  const posterUrl =
+    detailsChanged || !existing.posterUrl
+      ? await findPosterUrl(data.title, data.kind, data.year)
+      : existing.posterUrl;
 
-  if (detailsChanged || !item.posterUrl) {
-    item.posterUrl = await findPosterUrl(item.title, item.kind, item.year);
-  }
-
-  await writeFile(filePath, JSON.stringify(items, null, 2), "utf8");
-  return item;
+  const row = await prisma.recommendation.update({
+    where: { id },
+    data: {
+      title: data.title,
+      kind: data.kind,
+      why: data.why,
+      year: data.year ?? null,
+      posterUrl: posterUrl ?? null,
+      recommender: {
+        connectOrCreate: {
+          where: { name: data.recommendedBy },
+          create: { name: data.recommendedBy },
+        },
+      },
+    },
+    include: recommendationInclude,
+  });
+  return toRecommendation(row);
 }
 
 export async function deleteRecommendation(id: string): Promise<boolean> {
-  await mkdir(dataDir, { recursive: true });
-  const items = await readRecommendations();
-  const next = items.filter((item) => item.id !== id);
-  if (next.length === items.length) return false;
+  const existing = await prisma.recommendation.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  if (!existing) return false;
 
-  await writeFile(filePath, JSON.stringify(next, null, 2), "utf8");
+  await prisma.recommendation.delete({ where: { id } });
   return true;
 }
