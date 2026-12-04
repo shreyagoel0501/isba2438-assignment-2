@@ -3,12 +3,15 @@
 import { useState } from "react";
 import Image from "next/image";
 import type { Recommendation } from "@/lib/recommendations";
+import ReviewList from "@/components/ReviewList";
+import ReviewForm from "@/components/ReviewForm";
 
 type RecommendationCardProps = {
   recommendation: Recommendation;
   onEdit: (recommendation: Recommendation) => void;
   onDelete: (id: string) => void;
   onAddToWatchlist: (recommendation: Recommendation) => void;
+  onReviewAdded: () => void;
 };
 
 const posterSizes = "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw";
@@ -18,9 +21,18 @@ export default function RecommendationCard({
   onEdit,
   onDelete,
   onAddToWatchlist,
+  onReviewAdded,
 }: RecommendationCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [showReviews, setShowReviews] = useState(false);
   const showPoster = Boolean(recommendation.posterUrl) && !imageFailed;
+
+  const reviews = recommendation.reviews;
+  const reviewCount = reviews.length;
+  const averageRating =
+    reviewCount > 0
+      ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount
+      : null;
 
   return (
     <article className="flex flex-col rounded-sm border border-border bg-card p-8 transition-all duration-200 hover:border-blush">
@@ -54,6 +66,18 @@ export default function RecommendationCard({
         </div>
       </div>
       <p className="mt-2 text-muted">{recommendation.why}</p>
+      <p className="mt-3 text-sm" aria-label={averageRating !== null ? `Average rating ${averageRating.toFixed(1)} out of 5` : "No reviews yet"}>
+        {averageRating !== null ? (
+          <>
+            <span className="text-blush-deep">{averageRating.toFixed(1)} ★</span>
+            <span className="text-muted">
+              {" · "}{reviewCount} {reviewCount === 1 ? "review" : "reviews"}
+            </span>
+          </>
+        ) : (
+          <span className="text-muted">No reviews yet</span>
+        )}
+      </p>
       <p className="mt-4 font-mono text-xs uppercase tracking-[0.3em] text-blush-deep">
         Recommended by {recommendation.recommendedBy}
       </p>
@@ -79,7 +103,21 @@ export default function RecommendationCard({
         >
           Delete
         </button>
+        <button
+          type="button"
+          onClick={() => setShowReviews((open) => !open)}
+          aria-expanded={showReviews}
+          className="text-xs uppercase tracking-widest text-blush-deep transition-colors hover:text-foreground"
+        >
+          {showReviews ? "Hide reviews" : "Show reviews"}
+        </button>
       </div>
+      {showReviews && (
+        <div className="mt-6 border-t border-border pt-6">
+          <ReviewList reviews={recommendation.reviews} />
+          <ReviewForm recommendationId={recommendation.id} onSaved={onReviewAdded} />
+        </div>
+      )}
     </article>
   );
 }

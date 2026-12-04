@@ -149,6 +149,7 @@ export default function RecommendationsBoard() {
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onAddToWatchlist={handleAddToWatchlist}
+                onReviewAdded={load}
               />
             ))}
           </div>
