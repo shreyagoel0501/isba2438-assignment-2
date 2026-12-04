@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import AdminLinkCard from "@/components/AdminLinkCard";
 import { readProjects } from "@/lib/projects";
 import { readBlogs } from "@/lib/blogs";
@@ -27,6 +28,7 @@ export default function AdminHome() {
 }
 
 async function AdminLinks() {
+  await connection();
   const [projects, blogs, submissions, recommendations] = await Promise.all([
     readProjects(),
     readBlogs(),

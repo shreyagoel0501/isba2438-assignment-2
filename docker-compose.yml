@@ -1,4 +1,21 @@
 services:
+  app:
+    build:
+      context: .
+      args:
+        DATABASE_URL: "postgresql://placeholder:placeholder@localhost:5432/placeholder"
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-portfolio}:${POSTGRES_PASSWORD:-portfolio}@db:5432/${POSTGRES_DB:-portfolio}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+
   db:
     image: postgres:17
     restart: unless-stopped

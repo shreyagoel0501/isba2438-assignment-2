@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { createRecommendation, readRecommendations, validateRecommendation } from "@/lib/recommendations";
 
 type RecommendationBody = {
@@ -8,6 +9,7 @@ type RecommendationBody = {
 };
 
 export async function GET() {
+  await connection();
   console.log("[api] GET /api/recommendations");
   try {
     const recommendations = await readRecommendations();
