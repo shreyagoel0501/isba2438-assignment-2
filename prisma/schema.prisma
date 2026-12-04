@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Recommender {
+  id              String           @id @default(uuid())
+  name            String           @unique
+  createdAt       DateTime         @default(now())
+  recommendations Recommendation[]
+
+  @@map("recommenders")
+}
+
+model Recommendation {
+  id            String      @id @default(uuid())
+  title         String
+  kind          Kind
+  year          Int?
+  why           String
+  posterUrl     String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  recommenderId String
+  recommender   Recommender @relation(fields: [recommenderId], references: [id], onDelete: Restrict)
+  reviews       Review[]
+
+  @@index([recommenderId])
+  @@map("recommendations")
+}
+
+model Review {
+  id               String         @id @default(uuid())
+  rating           Int
+  comment          String
+  reviewerName     String
+  createdAt        DateTime       @default(now())
+  recommendationId String
+  recommendation   Recommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+
+  @@index([recommendationId])
+  @@map("reviews")
+}
+
+enum Kind {
+  movie
+  show
+  book
+}
